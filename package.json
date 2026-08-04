@@ -1,0 +1,19 @@
+{
+  "name": "approval-gate",
+  "version": "0.1.0",
+  "description": "Lifecycle state machine for one approval — injected clock, TTL that cannot retroactively unmake a decision, idempotent commands, revocation.",
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": { "types": "./dist/index.d.ts", "default": "./dist/index.js" }
+  },
+  "files": ["dist", "README.md", "LICENSE"],
+  "scripts": { "build": "tsc", "prepack": "npm run build", "test": "vitest run" },
+  "keywords": ["approval", "state-machine", "ttl", "idempotency", "revocation", "agents"],
+  "author": "Nick Raddon",
+  "license": "MIT",
+  "repository": { "type": "git", "url": "git+https://github.com/nradawg/approval-gate.git" },
+  "engines": { "node": ">=18" },
+  "devDependencies": { "@types/node": "^26.1.2", "typescript": "^5.5.0", "vitest": "^2.0.0" }
+}
