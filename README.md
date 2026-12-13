@@ -126,7 +126,42 @@ const { now, status, execution, remainingDecisionMs } = gate.observe();
 
 Passing `at` explicitly to `decide()` overrides the clock, which is what you want for anything arriving over a queue or a webhook. Omit it only when the decision is being made right there.
 
+## Approving a tool call, not a sentence
+
+`subject` is prose for an audit log. In an agent loop the thing being approved is a tool call, and `approved` is only useful if it means *this* call. A human approves `refund(amount: 240)`, the turn is re-sampled or the pending call is rebuilt from a transcript, and the executor runs `refund(amount: 2400)` under a grant that still reads `approved`.
+
+`ToolCallGate` opens an approval for one call and records a SHA-256 digest of its canonical arguments. The executor presents the call it is about to run:
+
+```ts
+import { ToolCallGate, refusalResult, systemClock } from 'approval-gate';
+
+// `block` is an Anthropic tool_use content block, exactly as the API returned it.
+const opened = ToolCallGate.open(block, { decisionWindowMs: 15 * 60_000, executionWindowMs: 60_000 }, systemClock);
+await store.put(block.id, opened.snapshot());        // { approval, binding }, plain JSON
+
+// ...the decision arrives, possibly in another process
+const gate = ToolCallGate.restore(await store.get(block.id), systemClock);
+gate.decide({ commandId: event.deliveryId, kind: 'approve', actor: 'alice', at: event.decidedAt });
+
+const verdict = gate.authorize(block);
+const result = verdict.executable
+  ? { type: 'tool_result', tool_use_id: block.id, content: await run(block) }
+  : refusalResult(block, verdict);                   // is_error tool_result the model can read
+```
+
+`authorize` returns the same verdict as `canExecute`, plus one more refusal: `CALL_MISMATCH`, with `mismatch` naming `callId`, `name` or `args`. The comparison runs before the clock is read, so a different call is refused whatever the approval's status.
+
+**The shapes it reads are the ones that arrive.** `readToolCall` accepts an Anthropic `tool_use` block, an OpenAI Chat Completions tool call, an OpenAI Responses `function_call` item, or `{ callId, name, args }`. OpenAI sends `arguments` as a JSON string; it is parsed, and a string that does not parse throws, because a call nobody can read is not a call anybody can approve. `refusalResult` answers in the matching shape (`tool_result` with `is_error`, a `tool` message, or `function_call_output`), so a denied or lapsed call comes back to the model as a reason instead of a missing result.
+
+**The digest is over canonical JSON.** Keys are sorted at every depth and array order is kept, so `{"amount":240,"customer":88}` and `{ "customer": 88, "amount": 240 }` are the same call while `240` and `"240"` are not. Values `JSON.stringify` would quietly change (`NaN` to `null`, a dropped `undefined`) throw instead, since each one is a way for two different argument objects to share a digest.
+
+**The call id is part of the binding.** One approval covers one call. The same arguments under a new id are a new call, which is what makes "approve this refund" different from "approve refunds shaped like this".
+
+`examples/agent-loop.mjs` runs the whole exchange without a network: `npm run build && node examples/agent-loop.mjs`.
+
 ## Known limitations
+
+**A tool-call binding covers the call, not the world.** It says the name and arguments are the ones a human saw. It does not say the tool behind that name is the same code, or that the record the arguments point at has not changed since. Integers beyond 2^53 in an OpenAI `arguments` string lose precision in `JSON.parse` before the digest is taken, so two such values can bind identically; pass large ids as strings.
 
 **One approval, one decider.** There is no quorum, no M-of-N, no delegation and no escalation. Two `decide` commands with different ids are a conflict, not a tally. Modelling approvals that need several signatures on top of this means one gate per signature plus your own aggregation.
 
@@ -142,7 +177,7 @@ Passing `at` explicitly to `decide()` overrides the clock, which is what you wan
 
 ```bash
 npm install
-npm test   # 91 tests: the expiry race, execution windows, idempotent redelivery, ordering, malformed input
+npm test   # 124 tests: the expiry race, execution windows, idempotent redelivery, ordering, malformed input, tool-call binding
 ```
 
 ## License
