@@ -27,3 +27,21 @@ export type {
   RevokeCommand,
   Revocation,
 } from './types.js';
+export {
+  ToolCallGate,
+  readToolCall,
+  canonicalJson,
+  bindToolCall,
+  toolCallMismatch,
+  refusalResult,
+} from './toolcall.js';
+export type {
+  NormalizedToolCall,
+  ToolCall,
+  ToolCallBinding,
+  ToolCallGateSnapshot,
+  ToolCallGateSpec,
+  ToolCallMismatch,
+  ToolCallProvider,
+  ToolCallVerdict,
+} from './toolcall.js';
